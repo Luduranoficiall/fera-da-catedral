@@ -36,7 +36,7 @@
   #hint { position:fixed; left:50%; transform:translateX(-50%); bottom:190px; max-width:92vw; text-align:center;
           font-size:14px; color:#ffe9b0; background:rgba(22,16,4,.7); border:1px solid rgba(255,210,110,.4);
           padding:8px 18px; border-radius:10px; opacity:0; transition:opacity .35s; pointer-events:none; }
-  body.touch #hint { bottom:236px; }
+  body.touch #hint { bottom:292px; font-size:13.5px; }
   #banner { position:fixed; top:32%; left:50%; transform:translate(-50%,-50%); text-align:center; opacity:0; transition:opacity .5s; pointer-events:none; width:94vw; }
   #banner .big { font-size:clamp(28px,6.5vw,52px); font-weight:800; letter-spacing:.3em; color:#f3e9cf; text-shadow:0 0 26px rgba(200,40,50,.55), 0 2px 8px #000; }
   #banner .sub { margin-top:8px; font-size:clamp(12px,2.6vw,16px); letter-spacing:.16em; color:#d8c9a3; text-shadow:0 1px 4px #000; }
@@ -753,13 +753,20 @@ var joyVec = { x:0, y:0 }, touchLight = false, touchHeavy = false, touchDodge = 
 var el = function(id){ return document.getElementById(id); };
 function setObjective(t){ el('objective').textContent = t; }
 var hintTimer = null;
+window.__hintLog = [];
 function showHint(t, ms){
+  window.__hintLog.push(t);
   var h = el('hint'); h.textContent = t; h.style.opacity = 1;
   clearTimeout(hintTimer);
   hintTimer = setTimeout(function(){ h.style.opacity = 0; }, ms || 4200);
 }
 var hintFlags = {};
 function hintOnce(key, t, ms){ if (hintFlags[key]) return; hintFlags[key] = true; showHint(t, ms); }
+var CMD = isTouch
+  ? { move:'o joystick', light:'LEVE', heavy:'PESADO', dodge:'ESQUIVA' }
+  : { move:'WASD', light:'clique ou J', heavy:'botão direito ou K', dodge:'Espaço' };
+function dodgeTxt(){ return isTouch ? 'toque em ESQUIVA' : 'aperte Espaço'; }
+function heavyTxt(){ return isTouch ? 'toque em PESADO' : 'use botão direito ou K'; }
 function showBanner(big, sub, ms){
   var b = el('banner'); b.querySelector('.big').textContent = big;
   b.querySelector('.sub').textContent = sub || ''; b.style.opacity = 1;
@@ -819,7 +826,7 @@ function staggerPlayer(dur){
   el('stunflash').style.opacity = 1;
   setTimeout(function(){ el('stunflash').style.opacity = 0; }, 200);
   G.shake = Math.max(G.shake, 0.3);
-  hintOnce('roar', 'O rugido atordoa de perto. Quando ela erguer a cabeça, afaste-se.', 3800);
+  hintOnce('roarWarn', 'O rugido atordoa de perto: ' + dodgeTxt() + ' para longe ou afaste-se correndo.', 3800);
 }
 function damageBeast(amount, heavy){
   if (!B || B.dead || B.state === 'sleep') return;
@@ -843,10 +850,10 @@ function damageBeast(amount, heavy){
     B.state = 'roar'; B.t = 0; B.hitDone = false;
     beast.rig.position.y = 0; beast.pitch.rotation.x = 0; beast.pitch.rotation.z = 0;
     showBanner('GOREHORN ENFURECE', 'Mais rápida. Mais feroz. O sino toca dobrado.', 2300);
-    hintOnce('phase2', 'Ela enfureceu: ataca duas vezes seguidas e investe sem parar. Esquive e puna nas aberturas.', 4600);
+    hintOnce('phase2', 'Fase 2: ela enfureceu e ataca duas vezes seguidas. ' + (isTouch ? 'Toque em ESQUIVA' : 'Aperte Espaço') + ' duas vezes e puna com ' + CMD.heavy + ' nas aberturas.', 5000);
   } else if (B.poise >= 7 && B.state !== 'stunned' && B.state !== 'stag' && B.state !== 'roar'){
     B.state = 'stag'; B.t = 0; B.poise = 0;
-    showHint('A fera cambaleia. Avance e golpeie, ela sente cada golpe a mais.', 2600);
+    showHint('Postura quebrada! Avance e ' + heavyTxt() + ': golpe pesado causa dano extra agora.', 2800);
   } else if (B.state === 'chase' && Math.random() < 0.4){
     B.state = 'flinch'; B.t = 0;
   }
@@ -866,6 +873,7 @@ function updatePlayer(dt){
   // vigor
   if (hero.stDelay > 0) hero.stDelay -= dt;
   else if (hero.st < hero.maxst){ hero.st = Math.min(hero.maxst, hero.st + 17*dt); refreshHUD(); }
+  if (hero.st > 0 && hero.st < 32) hintOnce('stamina', 'Vigor acabando (barra verde): recue, ande um pouco e deixe encher. Sem vigor, sem golpe nem esquiva.', 3800);
   if (hero.stunT > 0) hero.stunT -= dt;
   if (hero.hurtT > 0) hero.hurtT -= dt;
   // entrada
@@ -1008,6 +1016,7 @@ function updateBeast(dt){
       break;
     }
     case 'roar': {
+      if (G.state === 'fight') hintOnce('roarWarn', 'Ela ergueu a cabeça para rugir: o rugido atordoa de perto! Afaste-se dela agora.', 3600);
       var ru = B.t/1.15;
       pose.headDown = -0.55 * Math.sin(Math.min(1, ru)*Math.PI);
       pose.jaw = 0.5 * Math.sin(Math.min(1, ru)*Math.PI);
@@ -1046,15 +1055,16 @@ function updateBeast(dt){
         } else {
           pose.legSwing = 0.12;
         }
+        if (dist < 5.2) hintOnce('inRange', isTouch ? 'Perto dela! LEVE é rápido, PESADO é forte e gasta mais vigor.' : 'Perto dela! Clique ou J: golpe leve. Botão direito ou K: golpe pesado, forte e com mais vigor.', 4000);
         if (B.atkCool <= 0){
           if (dist < 3.7){
             beastSetState(B.phase2 && Math.random() < 0.6 ? 'dblclaw' : 'claw');
           } else if (dist > 7.5 && dist < 15.5 && B.chargeCool <= 0 && Math.abs(angDiff(Math.atan2(dx, dz), B.yaw)) < 0.5){
             beastSetState('chargeTele');
-            hintOnce('charge', 'Ela raspou a pata e baixou a cabeça: vai investir. Saia da linha dela.', 3800);
+            hintOnce('charge', 'Ela raspou a pata e baixou a cabeça: vai investir! Saia da linha dela: ' + dodgeTxt() + ' para o lado.', 4000);
           } else if (dist > 5.2 && dist < 11.5 && B.leapCool <= 0){
             beastSetState('leapCrouch');
-            hintOnce('leap', 'Ela se agachou para saltar. Corra para o lado e esquive na queda.', 3600);
+            hintOnce('leap', 'Ela se agachou para saltar em você! Corra para o lado e ' + dodgeTxt() + ' na hora da queda.', 4000);
           } else if (dist < 5.2){
             beastSetState(B.phase2 && Math.random() < 0.5 ? 'dblclaw' : 'claw');
           }
@@ -1065,7 +1075,7 @@ function updateBeast(dt){
     case 'claw': {
       var ct = B.t/1.12;
       if (ct < 0.4){ var w = ct/0.4; pose.pawRaise = w; pose.pawSide = 1; pose.headDown = 0.3*w;
-        if (ct > 0.1) hintOnce('claw', 'A garra subiu: esquive com Espaço ou ESQUIVA quando ela descer.', 3400);
+        if (ct > 0.1) hintOnce('claw', 'A garra subiu: ' + dodgeTxt() + ' quando ela descer.', 3600);
       } else if (ct < 0.55){ pose.pawRaise = 1 - (ct - 0.4)/0.15; pose.pawSide = 1; pose.headDown = 0.34;
         if (!B.hitDone){ B.hitDone = true;
           if (dist < 3.7 && Math.abs(angDiff(Math.atan2(dx, dz), B.yaw)) < 1.15) damagePlayer(15, B.pos, {});
@@ -1078,7 +1088,9 @@ function updateBeast(dt){
     }
     case 'dblclaw': {
       var d1 = B.t;
-      if (d1 < 0.38){ var w1 = d1/0.38; pose.pawRaise = w1; pose.pawSide = -1; pose.headDown = 0.3*w1; }
+      if (d1 < 0.38){ var w1 = d1/0.38; pose.pawRaise = w1; pose.pawSide = -1; pose.headDown = 0.3*w1;
+        if (d1 > 0.05) hintOnce('dblclaw', 'Garra dupla da fase 2: ela bate duas vezes! ' + (isTouch ? 'Toque em ESQUIVA' : 'Aperte Espaço') + ', espere a segunda garra e esquive de novo.', 4200);
+      }
       else if (d1 < 0.52){ pose.pawRaise = 1 - (d1 - 0.38)/0.14; pose.pawSide = -1; pose.headDown = 0.34;
         if (!B.hitDone){ B.hitDone = true;
           if (dist < 3.7 && Math.abs(angDiff(Math.atan2(dx, dz), B.yaw)) < 1.15) damagePlayer(13, B.pos, {});
@@ -1127,7 +1139,7 @@ function updateBeast(dt){
         clampArena(B.pos, 2.0);
         beastSetState('stunned'); G.shake = 0.55; thud(0.4, 45);
         shockRing(B.pos.x, B.pos.z, 3.4);
-        showHint('Ela bateu e ficou tonta. Golpeie agora, o dano é maior.', 2800);
+        showHint('Ela bateu e ficou tonta! Agora: ' + heavyTxt() + ' sem parar, o dano é 50% maior.', 3000);
       } else if (B.t > 1.15){
         beastSetState('recover');
       }
@@ -1288,6 +1300,7 @@ function animate(){
       G.state = 'fight';
       setObjective('Derrote Gorehorn, o Sino de Ossos.');
       el('bossbar').style.display = 'block';
+      hintOnce('fightStart', isTouch ? 'A luta começou! Chegue perto e toque em LEVE para golpear. ESQUIVA rola e protege.' : 'A luta começou! Chegue perto: clique ou J golpeia leve, Espaço esquiva com rolamento.', 4400);
     }
   }
   if (heroCh) updateCamera(dt);
@@ -1303,6 +1316,7 @@ function startGame(){
   if (TESTE === 'luta' || TESTE === 'fase2' || TESTE === 'vitoria'){
     G.state = 'fight';
     el('bossbar').style.display = 'block';
+    hintOnce('fightStart', isTouch ? 'A luta começou! Chegue perto e toque em LEVE para golpear. ESQUIVA rola e protege.' : 'A luta começou! Chegue perto: clique ou J golpeia leve, Espaço esquiva com rolamento.', 4400);
     beastSetState('chase');
     setObjective('Derrote Gorehorn, o Sino de Ossos.');
     if (TESTE === 'fase2'){ B.hp = Math.floor(B.maxhp*0.44); B.phase2 = false; damageBeastPhase(); }
@@ -1314,7 +1328,7 @@ function startGame(){
   B.introT = 0;
   showBanner('GOREHORN', 'O Sino de Ossos desperta', 2600);
   setObjective('O sino tocou. A fera está despertando.');
-  showHint('Ande com WASD ou com o joystick. Clique ou J golpeia, Espaço esquiva.', 5200);
+  showHint(isTouch ? 'Ande com o joystick. Toque em LEVE para golpear e em ESQUIVA para rolar.' : 'Ande com WASD, clique ou J golpeia leve, Espaço esquiva com rolamento.', 5200);
 }
 function damageBeastPhase(){
   // forca a transicao de fase no modo de teste
